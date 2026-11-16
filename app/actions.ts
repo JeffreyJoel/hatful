@@ -119,6 +119,18 @@ export async function drawNames(groupId: string): Promise<Result> {
   }
 }
 
+// Shows every pair to the whole group. Organiser only; reveal_draw checks.
+export async function revealDraw(groupId: string): Promise<Result> {
+  const userId = await currentUserId();
+  if (!userId) return FAILED;
+  try {
+    await asUser(userId, (db) => db.query("select reveal_draw($1)", [groupId]));
+    return { ok: true };
+  } catch {
+    return { ok: false, message: "We couldn't reveal the draw. Refresh the page and try again." };
+  }
+}
+
 // Called only when the hold completes (rule 4). Returns just the name to show.
 export async function revealMatch(
   groupId: string,

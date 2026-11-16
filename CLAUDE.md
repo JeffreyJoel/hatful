@@ -13,13 +13,15 @@ Build steps 1 to 7 are done. Steps 8 (motion and reduced-motion pass) and 9 (dep
 
 - Every screen in the design canvas is built: Landing, Start a group, Join, Lobby
   (with the organiser's Draw names and house rules), Draw, Match and Wishlist.
-- `db/migrations/` holds 0000 to 0008, applied to the Neon `production` branch and tested
+- `db/migrations/` holds 0000 to 0010, applied to the Neon `production` branch and tested
   with pgTAP (`db/tests/`). `db/run.sh migrate|test [branch]` runs them. 0000 rebuilds the
   Supabase pieces the rest rely on: the `authenticated`/`anon` roles and `auth.uid()`.
   0007/0008 add `lobby_pulse`, the counter the lobby subscribes to. 0009 adds `app_auth`,
   Better Auth's own schema (`user`, `session`, `account`, `verification`, `rateLimit`),
   copies the users from `neon_auth` with their ids and points `groups.owner_id` and
   `members.user_id` at it. `authenticated` and `anon` have no access to `app_auth`.
+  0010 adds `groups.revealed_at`, `reveal_draw` (the organiser shows the whole draw to
+  the group) and `draw_pairs` (every pair, for members, once revealed).
 - `neon.ts` declares Realtime (with its allowed origins); `neon deploy` applies it. It
   still declares Auth until the production cutover is settled; nothing in the app uses it.
 - `npm test` runs the unit tests (`lib/**/*.test.ts`, Node's test runner).
@@ -35,7 +37,9 @@ Build steps 1 to 7 are done. Steps 8 (motion and reduced-motion pass) and 9 (dep
 
 1. The draw is computed once by `draw_names`. Never implement live, one-at-a-time picking.
 2. `assignments` is readable only by the giver (own row) and writable only by the SQL
-   functions. Never add a policy, view or query that lets anyone else read it.
+   functions. Never add a policy, view or query that lets anyone else read it. The one
+   exception is `draw_pairs`, which returns every pair to members only after the
+   organiser calls `reveal_draw`.
 3. Every query goes through `asUser()` in `lib/db.ts`, which drops to `authenticated` or
    `anon` and sets the user for `auth.uid()`. `DATABASE_URL`'s owner role bypasses RLS, so
    never query the pool directly. One exception: Better Auth (`lib/auth/server.ts`) has

@@ -204,5 +204,36 @@ select is((select count(*)::int from assignments a join t_before b
           and b.receiver = (select name from tests.mem where id = a.receiver_id)), 3,
           'every other match is unchanged');
 
+-- Revealing the whole draw: organiser only, and the list stays hidden until then.
+select tests.login('amara');
+select is_empty($$ select * from draw_pairs('00000000-0000-0000-0000-00000000000a') $$,
+                'before the reveal, even the organiser gets no pairs');
+select tests.login('tunde');
+select is_empty($$ select * from draw_pairs('00000000-0000-0000-0000-00000000000a') $$,
+                'before the reveal, a member gets no pairs');
+select throws_ok($$ select reveal_draw('00000000-0000-0000-0000-00000000000a') $$,
+                 'Only the organiser can reveal the draw, once names are drawn',
+                 'a member cannot reveal the draw');
+select is_empty($$ update groups set revealed_at = now() returning id $$,
+                'a member cannot set revealed_at directly');
+
+select tests.login('amara');
+select lives_ok($$ select reveal_draw('00000000-0000-0000-0000-00000000000a') $$,
+                'the organiser can reveal the draw');
+
+-- Tunde is never the one removed above, so he always has a row.
+select tests.login('tunde');
+select is((select count(*)::int from assignments), 1,
+          'after the reveal, the assignments table still shows only your own row');
+select is((select count(*)::int from draw_pairs('00000000-0000-0000-0000-00000000000a')), 4,
+          'after the reveal, a member sees every pair');
+select tests.login('outsider');
+select is_empty($$ select * from draw_pairs('00000000-0000-0000-0000-00000000000a') $$,
+                'an outsider still gets no pairs');
+select set_config('role', 'anon', true);
+select throws_ok($$ select * from draw_pairs('00000000-0000-0000-0000-00000000000a') $$, '42501', null,
+                 'a signed-out visitor cannot call draw_pairs');
+select tests.logout();
+
 select * from finish();
 rollback;

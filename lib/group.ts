@@ -14,6 +14,7 @@ type Group = {
   swap_date: string | null;
   status: "open" | "drawn";
   drawn_at: string | null;
+  revealed_at: string | null;
 };
 type Me = { id: string; display_name: string; note: string | null; unwrapped_at: string | null };
 
@@ -32,7 +33,7 @@ export const getGroup = cache(async (id: string) => {
   const { group, me } = await asUser(userId, async (db) => {
     const [g, m] = await Promise.all([
       db.query<Group>(
-        `select id, name, owner_id, join_code, budget_cents, currency, swap_date, status, drawn_at
+        `select id, name, owner_id, join_code, budget_cents, currency, swap_date, status, drawn_at, revealed_at
            from groups where id = $1`,
         [id],
       ),

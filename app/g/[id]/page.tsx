@@ -9,6 +9,7 @@ import { LobbyLive, type LobbyMember } from "@/components/lobby-live";
 import { InviteLink } from "@/components/invite-link";
 import { HouseRules } from "@/components/house-rules";
 import { DrawNames } from "@/components/draw-names";
+import { DrawList, RevealDraw, type DrawPair } from "@/components/reveal-draw";
 
 export default async function LobbyPage({ params }: PageProps<"/g/[id]">) {
   const { id } = await params;
@@ -16,7 +17,7 @@ export default async function LobbyPage({ params }: PageProps<"/g/[id]">) {
   // getGroup 404s anyone not signed in and in this group.
   const userId = (await currentUserId())!;
 
-  const { members, rules, version } = await asUser(userId, async (db) => {
+  const { members, rules, version, pairs } = await asUser(userId, async (db) => {
     const m = await db.query<{ id: string; user_id: string; display_name: string; unwrapped_at: string | null }>(
       "select id, user_id, display_name, unwrapped_at from members where group_id = $1 order by joined_at, id",
       [id],
@@ -26,7 +27,12 @@ export default async function LobbyPage({ params }: PageProps<"/g/[id]">) {
       [id],
     );
     const v = await db.query<{ v: string }>("select lobby_version($1) as v", [id]);
-    return { members: m.rows, rules: r.rows, version: v.rows[0].v };
+    // Empty until the organiser reveals the draw.
+    const p = await db.query<{ giver_id: string; giver_name: string; receiver_name: string }>(
+      "select giver_id, giver_name, receiver_name from draw_pairs($1)",
+      [id],
+    );
+    return { members: m.rows, rules: r.rows, version: v.rows[0].v, pairs: p.rows };
   });
   const sealed = await sealLobby(userId, id);
 
@@ -39,6 +45,11 @@ export default async function LobbyPage({ params }: PageProps<"/g/[id]">) {
   }));
   const owner = list.find((m) => m.isOwner)?.name ?? "The organiser";
   const drawn = group.status === "drawn";
+  const drawList: DrawPair[] = pairs.map((p) => ({
+    giverId: p.giver_id,
+    giver: p.giver_name,
+    receiver: p.receiver_name,
+  }));
 
   const facts = [
     "Secret Santa",
@@ -74,15 +85,20 @@ export default async function LobbyPage({ params }: PageProps<"/g/[id]">) {
             editable={isOwner && !drawn}
           />
 
+          {group.revealed_at && <DrawList pairs={drawList} myId={me.id} />}
+
           <div className="flex-1" />
 
           {drawn ? (
-            <Link
-              href={me.unwrapped_at ? `/g/${id}/match` : `/g/${id}/draw`}
-              className={primaryOnSnow}
-            >
-              {me.unwrapped_at ? "See my match" : "Unwrap my match"}
-            </Link>
+            <>
+              <Link
+                href={me.unwrapped_at ? `/g/${id}/match` : `/g/${id}/draw`}
+                className={primaryOnSnow}
+              >
+                {me.unwrapped_at ? "See my match" : "Unwrap my match"}
+              </Link>
+              {isOwner && !group.revealed_at && <RevealDraw groupId={id} />}
+            </>
           ) : (
             <>
               <InviteLink

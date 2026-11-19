@@ -36,7 +36,7 @@ update members set note = 'No candles' where user_id = auth.uid();
 select pg_temp.logout();
 select is(pg_temp.v(), 3::bigint, 'changing a note does not bump the pulse');
 
-select pg_temp.login('amara');  select draw_names('00000000-0000-0000-0000-0000000000b1');  select pg_temp.logout();
+select pg_temp.login('amara');  select draw_names('00000000-0000-0000-0000-0000000000b1', array(select id from members where group_id = '00000000-0000-0000-0000-0000000000b1'));  select pg_temp.logout();
 select is(pg_temp.v(), 4::bigint, 'the draw bumps the pulse once');
 
 select pg_temp.login('tunde');

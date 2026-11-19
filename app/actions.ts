@@ -5,6 +5,7 @@ import { asUser, pgCode, pgMessage, type Db } from "@/lib/db";
 import { currentUserId, sendSignInCode } from "@/lib/auth/server";
 import { createGroupAs, parseNewGroup } from "@/lib/create-group";
 import { parseMoney } from "@/lib/format";
+import { drawLoop } from "@/lib/draw";
 
 export type FormState =
   | { status: "idle" }
@@ -103,18 +104,31 @@ async function myMemberId(db: Db, groupId: string, userId: string) {
   return rows[0]?.id ?? null;
 }
 
-// The organiser's one-time draw. draw_names does every check itself.
+// The organiser's one-time draw. The shuffle runs here; draw_names re-checks and stores it.
 export async function drawNames(groupId: string): Promise<Result> {
   const userId = await currentUserId();
+  const impossible = "These house rules make a draw impossible. Remove one and try again.";
   try {
-    await asUser(userId, (db) => db.query("select draw_names($1)", [groupId]));
-    return { ok: true };
+    const drew = await asUser(userId, async (db) => {
+      const members = await db.query<{ id: string }>("select id from members where group_id = $1", [groupId]);
+      const rules = await db.query<{ member_a: string; member_b: string }>(
+        "select member_a, member_b from exclusions where group_id = $1",
+        [groupId],
+      );
+      const ids = members.rows.map((m) => m.id);
+      const order = drawLoop(ids, rules.rows.map((r) => [r.member_a, r.member_b] as const));
+      // Under 3 people, let draw_names give its own reason rather than "impossible".
+      if (!order && ids.length >= 3) return false;
+      await db.query("select draw_names($1, $2::uuid[])", [groupId, order ?? ids]);
+      return true;
+    });
+    return drew ? { ok: true } : { ok: false, message: impossible };
   } catch (error) {
     const message = pgMessage(error);
-    if (/house rules/i.test(message)) {
-      return { ok: false, message: "These house rules make a draw impossible. Remove one and try again." };
-    }
     if (/at least 3/i.test(message)) return { ok: false, message };
+    if (/group changed/i.test(message)) {
+      return { ok: false, message: "Someone joined or left while drawing. Try again." };
+    }
     return { ok: false, message: "We couldn't draw names. Refresh the page and try again." };
   }
 }

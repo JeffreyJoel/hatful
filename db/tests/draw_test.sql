@@ -42,16 +42,34 @@ begin
   return g;
 end $$;
 
--- Calls draw_names as the signed-in owner, the way the app will.
-create function tests.draw_as_owner(g uuid) returns void
+-- Calls draw_names as the signed-in owner with `ids`, or, when null, with random orders
+-- until one passes the house rules, standing in for lib/draw.ts.
+create function tests.draw_as_owner(g uuid, ids uuid[] default null) returns void
 language plpgsql as $$
+declare attempt int := 0;
 begin
   perform set_config('request.jwt.claims',
     json_build_object('sub', (select owner_id from groups where id = g), 'role', 'authenticated')::text, true);
   perform set_config('role', 'authenticated', true);
-  perform draw_names(g);
+  if ids is not null then
+    perform draw_names(g, ids);
+  else
+    loop
+      attempt := attempt + 1;
+      begin
+        perform draw_names(g, array(select id from members where group_id = g order by random()));
+        exit;
+      exception when raise_exception then
+        if sqlerrm <> 'The draw breaks a house rule' or attempt >= 500 then raise; end if;
+      end;
+    end loop;
+  end if;
   perform set_config('role', 'none', true);
 end $$;
+
+-- The group's member ids in join order.
+create function tests.ids(g uuid) returns uuid[]
+language sql as $$ select array(select id from members where group_id = g order by joined_at, id) $$;
 
 -- Every rule broken by the draw for group g; empty means the draw is valid.
 create function tests.draw_problems(g uuid) returns text[]
@@ -109,10 +127,32 @@ select is(tests.trials(8, '{1,2, 1,3, 1,4, 1,5, 1,6}', 20), '{}',
           '8 members, one person excluded from five others: all valid');
 
 -- Refusals.
+create temp table t_ruled as select tests.make_group(3, '{1,2}') as id;
 select throws_ok(
-  $$ select tests.draw_as_owner(tests.make_group(3, '{1,2}')) $$,
-  'These house rules make a draw impossible',
-  '3 members with any rule cannot form a loop, so the draw refuses');
+  $$ select tests.draw_as_owner((select id from t_ruled), tests.ids((select id from t_ruled))) $$,
+  'The draw breaks a house rule',
+  'an order that puts a house-rule pair next to each other is refused');
+
+-- The order must be exactly this group's members, once each.
+create temp table t_check as select tests.make_group(4) as id;
+select throws_ok(
+  $$ select tests.draw_as_owner((select id from t_check), (tests.ids((select id from t_check)))[1:3]) $$,
+  'The group changed while drawing', 'an order missing a member is refused');
+select throws_ok(
+  $$ select tests.draw_as_owner((select id from t_check),
+       (tests.ids((select id from t_check)))[1:3] || (tests.ids((select id from t_check)))[1]) $$,
+  'The group changed while drawing', 'an order with someone twice is refused');
+select throws_ok(
+  $$ select tests.draw_as_owner((select id from t_check),
+       (tests.ids((select id from t_check)))[1:3] || (tests.ids(tests.make_group(3)))[1]) $$,
+  'The group changed while drawing', 'an order with someone from another group is refused');
+select throws_ok(
+  $$ select tests.draw_as_owner((select id from t_check), '{}'::uuid[]) $$,
+  'The group changed while drawing', 'an empty order is refused');
+select is((select count(*)::int from assignments where group_id = (select id from t_check)), 0,
+          'refused orders store nothing');
+select is((select status from groups where id = (select id from t_check)), 'open',
+          'and leave the group open');
 
 select throws_ok(
   $$ select tests.draw_as_owner(tests.make_group(2)) $$,
@@ -134,7 +174,7 @@ select throws_ok(
     select set_config('request.jwt.claims', json_build_object('sub',
       (select user_id from members where group_id = (select id from t_open)
        and user_id <> (select owner_id from groups where id = (select id from t_open)) limit 1))::text, true);
-    select draw_names((select id from t_open));
+    select draw_names((select id from t_open), tests.ids((select id from t_open)));
   $$,
   'Not allowed, or names are already drawn',
   'a member who is not the organiser cannot draw');

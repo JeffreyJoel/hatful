@@ -84,7 +84,7 @@ select throws_ok($$ insert into assignments
                     from tests.mem a, tests.mem b where a.name = 'amara' and b.name = 'tunde' $$,
                  '42501', null, 'the organiser cannot write an assignment directly');
 
-select draw_names('00000000-0000-0000-0000-00000000000a');
+select draw_names('00000000-0000-0000-0000-00000000000a', array(select id from members where group_id = '00000000-0000-0000-0000-00000000000a' order by random()));
 select tests.logout();
 
 -- After the draw: each giver sees exactly their own row, nobody sees anyone else's.
@@ -110,7 +110,7 @@ select tests.login('outsider');
 select throws_ok($$ select join_group('JOINME', 'Late') $$, 'This invite is closed or does not exist',
                  'joining after the draw is refused');
 select is((select is_open from group_invite('JOINME')), false, 'the invite card shows it is closed');
-select throws_ok($$ select draw_names('00000000-0000-0000-0000-00000000000a') $$,
+select throws_ok($$ select draw_names('00000000-0000-0000-0000-00000000000a', '{}') $$,
                  'Not allowed, or names are already drawn', 'an outsider cannot draw');
 select throws_ok($$ select * from reveal_my_match('00000000-0000-0000-0000-00000000000a') $$,
                  'You are not in this group', 'an outsider cannot reveal');

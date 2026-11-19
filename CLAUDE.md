@@ -13,7 +13,7 @@ Build steps 1 to 7 are done. Steps 8 (motion and reduced-motion pass) and 9 (dep
 
 - Every screen in the design canvas is built: Landing, Start a group, Join, Lobby
   (with the organiser's Draw names and house rules), Draw, Match and Wishlist.
-- `db/migrations/` holds 0000 to 0010, applied to the Neon `production` branch and tested
+- `db/migrations/` holds 0000 to 0011, applied to the Neon `production` branch and tested
   with pgTAP (`db/tests/`). `db/run.sh migrate|test [branch]` runs them. 0000 rebuilds the
   Supabase pieces the rest rely on: the `authenticated`/`anon` roles and `auth.uid()`.
   0007/0008 add `lobby_pulse`, the counter the lobby subscribes to. 0009 adds `app_auth`,
@@ -21,10 +21,13 @@ Build steps 1 to 7 are done. Steps 8 (motion and reduced-motion pass) and 9 (dep
   copies the users from `neon_auth` with their ids and points `groups.owner_id` and
   `members.user_id` at it. `authenticated` and `anon` have no access to `app_auth`.
   0010 adds `groups.revealed_at`, `reveal_draw` (the organiser shows the whole draw to
-  the group) and `draw_pairs` (every pair, for members, once revealed).
+  the group) and `draw_pairs` (every pair, for members, once revealed). 0011 moves the
+  shuffle out of SQL: `draw_names(g, ids)` stores the given loop after checking it is
+  exactly the group's members, once each, with no house-rule pair side by side.
 - `neon.ts` declares Realtime (with its allowed origins); `neon deploy` applies it. It
   still declares Auth until the production cutover is settled; nothing in the app uses it.
-- `npm test` runs the unit tests (`lib/**/*.test.ts`, Node's test runner).
+- `npm test` runs the unit tests (`lib/**/*.test.ts`, Node's test runner), including
+  `lib/draw.test.ts` for the shuffle.
 - `docs/design/canvas.json` — the design canvas index: board order, titles and the motion
   notes for each screen.
 - `docs/design/*.dc.html` — the seven approved screens. These are mockups written for a
@@ -35,7 +38,9 @@ Build steps 1 to 7 are done. Steps 8 (motion and reduced-motion pass) and 9 (dep
 
 ## Rules that must never be broken
 
-1. The draw is computed once by `draw_names`. Never implement live, one-at-a-time picking.
+1. The draw is computed once, on the server: `drawNames` shuffles with `lib/draw.ts`
+   (Fisher–Yates over `crypto.randomInt`) and `draw_names` checks and stores the loop.
+   Never implement live, one-at-a-time picking, and never take the order from the client.
 2. `assignments` is readable only by the giver (own row) and writable only by the SQL
    functions. Never add a policy, view or query that lets anyone else read it. The one
    exception is `draw_pairs`, which returns every pair to members only after the
@@ -170,5 +175,6 @@ Not in v1: reminder emails, multiple rounds per group, real currency handling.
 
 - Joining after the draw is refused by `join_group`; say so on the invite page.
 - Fewer than 3 members: disable Draw names and show why.
-- Impossible house rules: `draw_names` raises; ask the organiser to remove a rule.
+- Impossible house rules: `drawLoop` finds no loop in 200 shuffles; ask the organiser
+  to remove a rule.
 - Drop-out after the draw: `remove_member`; their Santa unwraps again.
